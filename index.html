@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>CRASH 4D</title>
+  <style>
+    :root { --orange:#ff6a00; --yellow:#ffc400; --ink:#07090c; }
+    * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+    html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#090b10; font-family:Arial Black,Impact,sans-serif; }
+    canvas { position:absolute; inset:0; width:100%; height:100%; }
+    #hud { position:absolute; inset:0; pointer-events:none; color:white; text-transform:uppercase; }
+    .top { position:absolute; top:18px; left:22px; display:flex; align-items:flex-start; gap:12px; }
+    .logo { font-size:23px; line-height:.82; letter-spacing:-2px; transform:skew(-7deg); text-shadow:3px 3px 0 #111; }
+    .logo b { color:var(--orange); }
+    .speed { margin-left:4px; width:92px; }
+    .speed span { display:block; font-family:Arial,sans-serif; font-weight:900; font-size:10px; letter-spacing:1.5px; color:#bbb; }
+    .speed strong { display:block; font-size:28px; line-height:1; }
+    .score { position:absolute; right:22px; top:18px; text-align:right; }
+    .score span { display:block; font:900 10px Arial,sans-serif; letter-spacing:2px; color:#aaa; }
+    .score strong { display:block; font-size:28px; color:var(--yellow); }
+    #combo { position:absolute; left:50%; top:18%; transform:translate(-50%, -50%) scale(.8); font-size:46px; color:white; text-shadow:4px 4px 0 var(--orange); opacity:0; transition:.18s; }
+    #combo.show { opacity:1; transform:translate(-50%, -50%) scale(1); }
+    #start { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:linear-gradient(120deg,rgba(7,9,12,.88),rgba(7,9,12,.25)); pointer-events:auto; }
+    .panel { width:min(520px, calc(100% - 36px)); text-align:center; }
+    .panel h1 { margin:0 0 8px; font-size:clamp(58px,12vw,118px); line-height:.72; letter-spacing:-8px; transform:skew(-7deg); text-shadow:7px 7px 0 #151515; }
+    .panel h1 i { display:block; color:var(--orange); font-style:normal; }
+    .panel p { margin:20px 0; color:#ddd; font:900 12px Arial,sans-serif; letter-spacing:3px; }
+    .button { border:0; padding:16px 38px; background:var(--orange); color:white; font:900 18px Arial,sans-serif; letter-spacing:2px; text-transform:uppercase; cursor:pointer; box-shadow:6px 6px 0 #111; transform:skew(-5deg); pointer-events:auto; }
+    .controls { position:absolute; bottom:max(22px,env(safe-area-inset-bottom)); left:22px; right:22px; display:flex; justify-content:space-between; pointer-events:none; }
+    .pad { display:flex; gap:10px; }
+    .control { width:66px; height:66px; border:2px solid rgba(255,255,255,.5); border-radius:50%; background:rgba(10,12,16,.48); color:white; font-size:24px; display:flex; align-items:center; justify-content:center; pointer-events:auto; touch-action:none; user-select:none; backdrop-filter:blur(4px); }
+    .control:active,.control.on { background:var(--orange); border-color:white; }
+    .boost { border-radius:18px; width:78px; background:rgba(255,106,0,.22); border-color:rgba(255,106,0,.8); }
+    #damage { position:absolute; inset:0; opacity:0; box-shadow:inset 0 0 70px 20px rgba(255,25,0,.8); transition:opacity .12s; }
+    #impact { position:absolute; left:50%; bottom:18%; transform:translateX(-50%); color:white; font-size:24px; opacity:0; transition:.2s; text-shadow:3px 3px 0 #111; }
+    #impact.show { opacity:1; }
+    @media (max-width:700px) { .top{top:12px;left:12px}.logo{font-size:18px}.score{right:12px;top:12px}.control{width:58px;height:58px}.controls{left:12px;right:12px}.boost{width:64px}.panel h1{letter-spacing:-5px}.panel p{line-height:1.8} }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div class="top"><div class="logo">CRASH<b>4D</b></div><div class="speed"><span>SPEED</span><strong id="speed">000</strong></div></div>
+    <div class="score"><span>SCORE</span><strong id="score">0</strong></div>
+    <div id="combo">WRECK!</div>
+    <div id="damage"></div><div id="impact"></div>
+    <div id="start"><div class="panel"><h1>CRASH<i>4D</i></h1><p>SMASH • DRIFT • SURVIVE</p><button id="play" class="button">Enter Arena</button></div></div>
+    <div class="controls">
+      <div class="pad"><div class="control" data-key="ArrowLeft">◀</div><div class="control" data-key="ArrowRight">▶</div></div>
+      <div class="pad"><div class="control boost" data-key="Shift">BOOST</div><div class="control" data-key="ArrowUp">▲</div></div>
+    </div>
+  </div>
+<script>
+const canvas=document.getElementById('game'), ctx=canvas.getContext('2d');
+let W,H,DPR,active=false,last=0,score=0,shake=0,comboTimer=0;
+const keys={};
+let car={x:0,z:14,vx:0,vz:0,angle:0,boost:100};
+let enemies=[], particles=[], skids=[];
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}
+addEventListener('resize',resize);resize();
+const random=(a,b)=>a+Math.random()*(b-a);
+function spawnEnemy(){
+  const side=Math.random()<.5?-1:1;
+  enemies.push({x:random(-19,19),z:random(-70,-35),vx:random(-2,2),vz:random(3,7),angle:random(-.2,.2),size:random(.8,1.15),health:1});
+}
+for(let i=0;i<7;i++)spawnEnemy();
+function reset(){score=0;shake=0;car={x:0,z:14,vx:0,vz:0,angle:0,boost:100};enemies=[];particles=[];skids=[];for(let i=0;i<7;i++)spawnEnemy();active=true;document.getElementById('start').style.display='none'}
+document.getElementById('play').onclick=reset;
+addEventListener('keydown',e=>{keys[e.key]=true;if(e.key===' '&&!active)reset();e.preventDefault()});
+addEventListener('keyup',e=>keys[e.key]=false);
+document.querySelectorAll('.control').forEach(b=>{const key=b.dataset.key;const on=e=>{e.preventPrevent?e.preventPrevent():e.preventDefault();keys[key]=true;b.classList.add('on')};const off=e=>{keys[key]=false;b.classList.remove('on')};b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);b.addEventListener('pointerleave',off)});
+function burst(x,z,color='#ff5a00',n=18){for(let i=0;i<n;i++)particles.push({x,z,vx:random(-12,12),vz:random(-12,12),vy:random(2,10),life:random(.4,1),max:1,color,size:random(2,7)})}
+function update(dt){
+  dt=Math.min(dt,.033); const left=keys.ArrowLeft||keys.a||keys.A, right=keys.ArrowRight||keys.d||keys.D, gas=keys.ArrowUp||keys.w||keys.W, brake=keys.ArrowDown||keys.s||keys.S, boost=(keys.Shift||keys[' '])&&car.boost>0&&gas;
+  car.vx+=(left?-1:right?1:0)*18*dt; car.vz+=(gas?1:0)*-10*dt;
+  if(brake)car.vz+=5*dt; if(boost){car.vz-=18*dt;car.boost-=28*dt}else car.boost=Math.min(100,car.boost+8*dt);
+  car.vx*=Math.pow(.985,dt*60); car.vz*=Math.pow(.988,dt*60);
+  car.vx=Math.max(-16,Math.min(16,car.vx));car.vz=Math.max(-20,Math.min(12,car.vz));
+  car.x+=car.vx*dt;car.z+=car.vz*dt; car.angle+=((car.vx*.035)-car.angle)*.12;
+  if(car.x<-25||car.x>25){car.x=Math.max(-25,Math.min(25,car.x));car.vx*=-.35}
+  if(car.z<-38||car.z>42){car.z=Math.max(-38,Math.min(42,car.z));car.vz*=-.35}
+  if(Math.abs(car.vx)>3||boost){skids.push({x:car.x-Math.cos(car.angle)*2,z:car.z+2,life:1})}
+  if(skids.length>130)skids.shift();skids.forEach(s=>s.life-=dt*.35);
+  enemies.forEach((e,i)=>{e.z+=e.vz*dt;e.x+=e.vx*dt;e.angle+=.01;if(e.x<-22||e.x>22)e.vx*=-1;if(e.z>48){e.z=random(-75,-45);e.x=random(-19,19);e.vz=random(3,8)}
+    const dx=e.x-car.x,dz=e.z-car.z,dist=Math.hypot(dx,dz);
+    if(dist<3.4*e.size){const nx=dx/(dist||1),nz=dz/(dist||1);e.vx+=nx*10*dt;e.vz+=nz*10*dt;car.vx-=nx*10*dt;car.vz-=nz*10*dt;score+=Math.floor(50+Math.abs(car.vx)*5);shake=10;burst(car.x+dx*.5,car.z+dz*.5,'#ffae00',14);comboTimer=1.2;document.getElementById('damage').style.opacity=.55;setTimeout(()=>document.getElementById('damage').style.opacity=0,100)}});
+  particles.forEach(p=>{p.life-=dt;p.vy-=18*dt;p.x+=p.vx*dt;p.z+=p.vz*dt});particles=particles.filter(p=>p.life>0);
+  comboTimer-=dt;if(comboTimer>0){document.getElementById('combo').classList.add('show');document.getElementById('impact').className='show';document.getElementById('impact').textContent=['NICE HIT!','HARD WRECK!','MASSIVE!'][Math.floor(Math.random()*3)]}else{document.getElementById('combo').classList.remove('show');document.getElementById('impact').className=''}
+  score+=dt*20;shake*=.85;document.getElementById('score').textContent=Math.floor(score).toLocaleString();document.getElementById('speed').textContent=String(Math.round(Math.abs(car.vz)*7+Math.abs(car.vx)*4)).padStart(3,'0');
+}
+function project(x,y,z){const horizon=H*.38, scale=H/(z+50);return{x:W/2+(x-car.x*.55)*scale*1.15,y:horizon+(y+1)*scale,z}}
+function poly(points,fill){ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fillStyle=fill;ctx.fill()}
+function draw(){ctx.fillStyle='#11151c';ctx.fillRect(0,0,W,H);
+  ctx.save();if(shake){ctx.translate(random(-shake,shake),random(-shake,shake))}
+  // sky
+  const sky=ctx.createLinearGradient(0,0,0,H*.5);sky.addColorStop(0,'#263343');sky.addColorStop(1,'#a24b28');ctx.fillStyle=sky;ctx.fillRect(-20,-20,W+40,H*.48);
+  // sun
+  ctx.fillStyle='rgba(255,190,90,.8)';ctx.beginPath();ctx.arc(W*.72,H*.16,Math.min(W,H)*.04,0,7);ctx.fill();
+  // ground
+  ctx.fillStyle='#252a2d';ctx.beginPath();ctx.moveTo(0,H*.38);ctx.lineTo(W,H*.38);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();
+  // arena grid
+  ctx.lineWidth=1;ctx.strokeStyle='rgba(255,255,255,.055)';for(let z=-40;z<50;z+=5){const p1=project(-30,0,z),p2=project(30,0,z);ctx.beginPath();ctx.moveTo(p1.x,p1.y);ctx.lineTo(p2.x,p2.y);ctx.stroke()}for(let x=-30;x<=30;x+=5){const p1=project(x,0,-40),p2=project(x,0,50);ctx.beginPath();ctx.moveTo(p1.x,p1.y);ctx.lineTo(p2.x,p2.y);ctx.stroke()}
+  // tire walls
+  for(let x=-27;x<=27;x+=3){for(let row=0;row<2;row++){const z=row?45:-42,p=project(x,0,z);const s=Math.max(3,70/(z+50));ctx.fillStyle=row?'#16191d':'#2c3034';ctx.beginPath();ctx.arc(p.x,p.y-s*.15,s*.35,0,7);ctx.fill();ctx.strokeStyle='#050607';ctx.stroke()}}
+  // skids
+  skids.forEach(s=>{if(s.life<=0)return;const p=project(s.x,0,s.z),scl=Math.max(1,70/(s.z+50));ctx.fillStyle=`rgba(20,20,20,${s.life*.35})`;ctx.fillRect(p.x-scl,p.y-scl*.12,scl*2,scl*.25)});
+  // objects sorted far to near
+  const objects=[...enemies.map(e=>({...e,type:'enemy'})),{...car,type:'car'}].sort((a,b)=>b.z-a.z);
+  objects.forEach(o=>drawCar(o));
+  particles.forEach(p=>{const q=project(p.x,p.vy,p.z);ctx.fillStyle=p.color;ctx.globalAlpha=Math.min(1,p.life*2);ctx.beginPath();ctx.arc(q.x,q.y,p.size,0,7);ctx.fill();ctx.globalAlpha=1});
+  ctx.restore();
+}
+function drawCar(o){const p=project(o.x,0,o.z);const scale=Math.max(.25,Math.min(2.2,H/(o.z+75)*1.25));const w=38*scale,h=18*scale,angle=o.angle||0;ctx.save();ctx.translate(p.x,p.y);ctx.rotate(angle);ctx.fillStyle='rgba(0,0,0,.45)';ctx.beginPath();ctx.ellipse(0,9*scale,25*scale,7*scale,0,0,7);ctx.fill();
+  ctx.fillStyle=o.type==='enemy'?['#1a8ac7','#d6bd32','#bd2935','#5c35a6'][Math.abs(Math.floor(o.x*3))%4]:'#ff6a00';ctx.beginPath();ctx.moveTo(-20*scale,-12*scale);ctx.lineTo(20*scale,-12*scale);ctx.lineTo(25*scale,8*scale);ctx.lineTo(-25*scale,8*scale);ctx.closePath();ctx.fill();ctx.fillStyle='#11171d';ctx.fillRect(-25*scale,-5*scale,50*scale,5*scale);ctx.fillStyle='#99b1bf';ctx.beginPath();ctx.moveTo(-13*scale,-10*scale);ctx.lineTo(13*scale,-10*scale);ctx.lineTo(9*scale,-20*scale);ctx.lineTo(-9*scale,-20*scale);ctx.fill();ctx.fillStyle='#090b0d';[-18,18].forEach(x=>{ctx.fillRect((x-5)*scale,7*scale,10*scale,7*scale)});ctx.fillStyle='#ffe9b0';[-16,16].forEach(x=>ctx.fillRect((x-3)*scale,-11*scale,6*scale,3*scale));ctx.restore()}
+function loop(t){if(active)update((t-last)/1000||0);last=t;draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+</script>
+</body>
+</html>
